@@ -15,6 +15,7 @@ export default function MyStock() {
   const [modal, setModal] = useState(false)
   const [selectedItem, setSelectedItem] = useState(null)
   const [salePrice, setSalePrice] = useState('')
+  const [saleSubmitting, setSaleSubmitting] = useState(false)
   const [copied, setCopied] = useState(null)
   const [adTemplate, setAdTemplate] = useState('')
 
@@ -65,35 +66,48 @@ export default function MyStock() {
 
   async function reportSale() {
     const price = parseFloat(salePrice)
-    if (!selectedItem) return
+    if (saleSubmitting || !selectedItem) return
     if (!price || price <= 0) {
       toast('Please enter a valid sale price', 'error')
       return
     }
 
-    // Create sale with quantity=1
-    await supabase.from('sales').insert({
-      freelancer_id: user.id,
-      sku_id: selectedItem.sku_id,
-      client_type: 'freelancer',
-      quantity: 1,
-      sale_price: price,
-      payment_status: 'unpaid',
-    })
+    setSaleSubmitting(true)
+    try {
+      // Claim the SKU first; if it's already sold (double-click, another tab), don't record a second sale
+      const { data: claimed } = await supabase.from('skus').update({ status: 'sold' })
+        .eq('id', selectedItem.sku_id).neq('status', 'sold').select('id')
+      if (!claimed?.length) {
+        toast('This item has already been sold', 'error')
+        setModal(false)
+        setSelectedItem(null)
+        load()
+        return
+      }
 
-    // Delete the consignment record
-    await supabase.from('consignments').delete().eq('id', selectedItem.id)
+      // Create sale with quantity=1
+      await supabase.from('sales').insert({
+        freelancer_id: user.id,
+        sku_id: selectedItem.sku_id,
+        client_type: 'freelancer',
+        quantity: 1,
+        sale_price: price,
+        payment_status: 'unpaid',
+      })
 
-    // Set SKU status to sold
-    await supabase.from('skus').update({ status: 'sold' }).eq('id', selectedItem.sku_id)
+      // Delete the consignment record
+      await supabase.from('consignments').delete().eq('id', selectedItem.id)
 
-    await logAction({ sku_id: selectedItem.sku_id, item_id: selectedItem.skus?.item_id, action: 'sold', actor_name: profile?.name, details: `Sold for $${price} by ${profile?.name} (unpaid)` })
+      await logAction({ sku_id: selectedItem.sku_id, item_id: selectedItem.skus?.item_id, action: 'sold', actor_name: profile?.name, details: `Sold for $${price} by ${profile?.name} (unpaid)` })
 
-    setModal(false)
-    setSelectedItem(null)
-    toast('Sale reported!')
-    saleCelebration()
-    load()
+      setModal(false)
+      setSelectedItem(null)
+      toast('Sale reported!')
+      saleCelebration()
+      load()
+    } finally {
+      setSaleSubmitting(false)
+    }
   }
 
   return (
@@ -160,7 +174,9 @@ export default function MyStock() {
               <input type="number" min="0" step="0.01" className="input" value={salePrice}
                 onChange={e => setSalePrice(e.target.value)} />
             </div>
-            <button className="btn btn-primary w-full mt-2" onClick={reportSale}>Report Sale</button>
+            <button className="btn btn-primary w-full mt-2" onClick={reportSale} disabled={saleSubmitting}>
+              {saleSubmitting ? 'Reporting…' : 'Report Sale'}
+            </button>
           </div>
         </Modal>
       )}

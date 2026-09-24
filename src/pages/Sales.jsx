@@ -18,6 +18,7 @@ export default function Sales() {
   const [consignments, setConsignments] = useState([])
   const [loading, setLoading] = useState(true)
   const [modal, setModal] = useState(false)
+  const [saleSubmitting, setSaleSubmitting] = useState(false)
   const [editSale, setEditSale] = useState(null)
   const [form, setForm] = useState({
     freelancer_id: '', sku_id: '', client_type: 'individual',
@@ -136,32 +137,45 @@ export default function Sales() {
       }
     }
 
-    await supabase.from('sales').insert({
-      freelancer_id: isFreelancerSale ? form.freelancer_id : null,
-      sku_id: form.sku_id,
-      client_type: form.client_type,
-      quantity: 1, sale_price: price, payment_status: form.payment_status,
-    })
+    if (saleSubmitting) return
+    setSaleSubmitting(true)
+    try {
+      // Claim the SKU first; if it's already sold (double-click, another tab), don't record a second sale
+      const { data: claimed } = await supabase.from('skus').update({ status: 'sold' })
+        .eq('id', form.sku_id).neq('status', 'sold').select('id')
+      if (!claimed?.length) {
+        toast('This item has already been sold', 'error')
+        setModal(false)
+        load()
+        return
+      }
 
-    // Update SKU status to sold
-    await supabase.from('skus').update({ status: 'sold' }).eq('id', form.sku_id)
+      await supabase.from('sales').insert({
+        freelancer_id: isFreelancerSale ? form.freelancer_id : null,
+        sku_id: form.sku_id,
+        client_type: form.client_type,
+        quantity: 1, sale_price: price, payment_status: form.payment_status,
+      })
 
-    // If freelancer sale, delete the consignment record
-    if (isFreelancerSale) {
-      await supabase.from('consignments').delete()
-        .eq('freelancer_id', form.freelancer_id)
-        .eq('sku_id', form.sku_id)
+      // If freelancer sale, delete the consignment record
+      if (isFreelancerSale) {
+        await supabase.from('consignments').delete()
+          .eq('freelancer_id', form.freelancer_id)
+          .eq('sku_id', form.sku_id)
+      }
+
+      const item = skus.find(s => s.id === form.sku_id)
+      const freelancer = isFreelancerSale ? freelancers.find(f => f.id === form.freelancer_id) : null
+      await logAction({ sku_id: form.sku_id, item_id: item?.item_id, action: 'sold', details: `Sold for $${price}${freelancer ? ` by ${freelancer.name}` : ''} (${form.payment_status})` })
+
+      setModal(false)
+      setForm({ freelancer_id: '', sku_id: '', client_type: 'individual', sale_price: '', payment_status: 'unpaid' })
+      toast('Sale recorded successfully')
+      saleCelebration()
+      load()
+    } finally {
+      setSaleSubmitting(false)
     }
-
-    const item = skus.find(s => s.id === form.sku_id)
-    const freelancer = isFreelancerSale ? freelancers.find(f => f.id === form.freelancer_id) : null
-    await logAction({ sku_id: form.sku_id, item_id: item?.item_id, action: 'sold', details: `Sold for $${price}${freelancer ? ` by ${freelancer.name}` : ''} (${form.payment_status})` })
-
-    setModal(false)
-    setForm({ freelancer_id: '', sku_id: '', client_type: 'individual', sale_price: '', payment_status: 'unpaid' })
-    toast('Sale recorded successfully')
-    saleCelebration()
-    load()
   }
 
   function openEdit(sale) {
@@ -440,7 +454,9 @@ export default function Sales() {
                 <option value="paid">Paid</option>
               </select>
             </div>
-            <button className="btn btn-primary w-full mt-2" onClick={createSale}>Record Sale</button>
+            <button className="btn btn-primary w-full mt-2" onClick={createSale} disabled={saleSubmitting}>
+              {saleSubmitting ? 'Recording…' : 'Record Sale'}
+            </button>
           </div>
         </Modal>
       )}

@@ -51,6 +51,7 @@ export default function Inventory() {
   const [selectedIds, setSelectedIds] = useState(new Set())
   const [assignFreelancerId, setAssignFreelancerId] = useState('')
   const [bulkSubmitting, setBulkSubmitting] = useState(false)
+  const [sellSubmitting, setSellSubmitting] = useState(false)
 
   useEffect(() => { load() }, [])
 
@@ -193,29 +194,44 @@ export default function Inventory() {
 
   async function confirmSell() {
     const price = parseFloat(sellPrice)
-    if (!sellItem) return
+    if (sellSubmitting || !sellItem) return
     if (!price || price <= 0) {
       toast('Please enter a valid sale price', 'error')
       return
     }
 
-    await supabase.from('sales').insert({
-      freelancer_id: null,
-      sku_id: sellItem.id,
-      client_type: 'individual',
-      quantity: 1,
-      sale_price: price,
-      payment_status: 'unpaid',
-    })
+    setSellSubmitting(true)
+    try {
+      // Claim the SKU first; if it's already sold (double-click, another tab), don't record a second sale
+      const { data: claimed } = await supabase.from('skus').update({ status: 'sold' })
+        .eq('id', sellItem.id).neq('status', 'sold').select('id')
+      if (!claimed?.length) {
+        toast('This item has already been sold', 'error')
+        setModal(null)
+        setSellItem(null)
+        load()
+        return
+      }
 
-    await supabase.from('skus').update({ status: 'sold' }).eq('id', sellItem.id)
-    await logAction({ sku_id: sellItem.id, item_id: sellItem.item_id, action: 'sold', details: `Sold for $${price} (direct sale)` })
+      await supabase.from('sales').insert({
+        freelancer_id: null,
+        sku_id: sellItem.id,
+        client_type: 'individual',
+        quantity: 1,
+        sale_price: price,
+        payment_status: 'unpaid',
+      })
 
-    setModal(null)
-    setSellItem(null)
-    toast('Sale recorded')
-    saleCelebration()
-    load()
+      await logAction({ sku_id: sellItem.id, item_id: sellItem.item_id, action: 'sold', details: `Sold for $${price} (direct sale)` })
+
+      setModal(null)
+      setSellItem(null)
+      toast('Sale recorded')
+      saleCelebration()
+      load()
+    } finally {
+      setSellSubmitting(false)
+    }
   }
 
   async function remove(id) {
@@ -638,7 +654,9 @@ export default function Inventory() {
               <input type="number" min="0" step="0.01" className="input" value={sellPrice}
                 onChange={e => setSellPrice(e.target.value)} />
             </div>
-            <button className="btn btn-primary w-full mt-2" onClick={confirmSell}>Record Sale</button>
+            <button className="btn btn-primary w-full mt-2" onClick={confirmSell} disabled={sellSubmitting}>
+              {sellSubmitting ? 'Recording…' : 'Record Sale'}
+            </button>
           </div>
         </Modal>
       )}
