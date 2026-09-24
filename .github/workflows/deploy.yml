@@ -28,9 +28,11 @@ jobs:
 
       - run: npm run build
         env:
+          # Only public values here. Anything VITE_-prefixed is inlined into
+          # the client bundle, which is served publicly from GitHub Pages.
+          # The service role key lives as an Edge Function secret — never here.
           VITE_SUPABASE_URL: ${{ secrets.VITE_SUPABASE_URL }}
           VITE_SUPABASE_ANON_KEY: ${{ secrets.VITE_SUPABASE_ANON_KEY }}
-          VITE_SUPABASE_SERVICE_KEY: ${{ secrets.VITE_SUPABASE_SERVICE_KEY }}
 
       - uses: actions/upload-pages-artifact@v3
         with:

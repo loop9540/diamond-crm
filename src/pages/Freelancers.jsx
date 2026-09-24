@@ -8,6 +8,7 @@ import { useAuth } from '../context/AuthContext'
 import { useNavigate } from 'react-router-dom'
 import { sparkle } from '../lib/celebrate'
 import { freelancerColor } from '../lib/colors'
+import { adminCreateUser, adminUpdateUser, adminSetPassword } from '../lib/adminApi'
 
 const emptyForm = { name: '', email: '', phone: '' }
 
@@ -57,22 +58,12 @@ export default function Freelancers() {
     }).eq('id', editId)
 
     // Sync email and name to auth user
-    await fetch(
-      `${import.meta.env.VITE_SUPABASE_URL}/auth/v1/admin/users/${editId}`,
-      {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': import.meta.env.VITE_SUPABASE_SERVICE_KEY,
-          'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_SERVICE_KEY}`,
-        },
-        body: JSON.stringify({
-          email: form.email,
-          email_confirm: true,
-          user_metadata: { name: form.name, role: 'freelancer' },
-        }),
-      }
-    )
+    try {
+      await adminUpdateUser({ id: editId, email: form.email, name: form.name })
+    } catch (err) {
+      toast(err.message, 'error')
+      return
+    }
 
     setModal(null)
     toast('Freelancer updated')
@@ -87,28 +78,16 @@ export default function Freelancers() {
 
   async function invite() {
     setInviteMsg('')
-    // Use admin invite endpoint via Edge Function or direct admin API
-    // This creates the user without switching the admin's session
-    const res = await fetch(
-      `${import.meta.env.VITE_SUPABASE_URL}/auth/v1/admin/users`,
-      {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': import.meta.env.VITE_SUPABASE_SERVICE_KEY,
-          'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_SERVICE_KEY}`,
-        },
-        body: JSON.stringify({
-          email: inviteForm.email,
-          password: inviteForm.password,
-          email_confirm: true,
-          user_metadata: { name: inviteForm.name, role: 'freelancer' },
-        }),
-      }
-    )
-    const result = await res.json()
-    if (!res.ok) {
-      setInviteMsg(result.msg || result.message || 'Failed to create account')
+    // Creates the user via the admin-users Edge Function, so the admin's own
+    // session is left intact (a plain signUp would switch it).
+    try {
+      await adminCreateUser({
+        email: inviteForm.email,
+        password: inviteForm.password,
+        name: inviteForm.name,
+      })
+    } catch (err) {
+      setInviteMsg(err.message || 'Failed to create account')
       return
     }
     setInviteMsg('Freelancer account created!')
@@ -122,20 +101,10 @@ export default function Freelancers() {
       toast('Password must be at least 6 characters', 'error')
       return
     }
-    const res = await fetch(
-      `${import.meta.env.VITE_SUPABASE_URL}/auth/v1/admin/users/${passwordModal.id}`,
-      {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          'apikey': import.meta.env.VITE_SUPABASE_SERVICE_KEY,
-          'Authorization': `Bearer ${import.meta.env.VITE_SUPABASE_SERVICE_KEY}`,
-        },
-        body: JSON.stringify({ password: newPassword, email_confirm: true }),
-      }
-    )
-    if (!res.ok) {
-      toast('Failed to update password', 'error')
+    try {
+      await adminSetPassword({ id: passwordModal.id, password: newPassword })
+    } catch (err) {
+      toast(err.message || 'Failed to update password', 'error')
       return
     }
     setPasswordModal(null)
