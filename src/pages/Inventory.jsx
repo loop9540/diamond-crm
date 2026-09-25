@@ -43,6 +43,7 @@ export default function Inventory() {
   const [filterStatus, setFilterStatus] = useState('available')
   const [filterSize, setFilterSize] = useState('all')
   const [filterFreelancer, setFilterFreelancer] = useState('all')
+  const [sortBy, setSortBy] = useState('default')
   const [caratOptions, setCaratOptions] = useState([])
   const [goldOptions, setGoldOptions] = useState([])
   const [categoryOptions, setCategoryOptions] = useState([])
@@ -356,6 +357,16 @@ export default function Inventory() {
     return true
   })
 
+  // Natural sort so D9 comes before D10
+  if (sortBy === 'id_asc' || sortBy === 'id_desc') {
+    const dir = sortBy === 'id_asc' ? 1 : -1
+    filtered.sort((a, b) => dir * (a.item_id || '').localeCompare(b.item_id || '', undefined, { numeric: true, sensitivity: 'base' }))
+  }
+
+  function toggleIdSort() {
+    setSortBy(sortBy === 'id_asc' ? 'id_desc' : 'id_asc')
+  }
+
   const hasFilters = filterStatus !== 'all' || filterSize !== 'all' || filterCategory !== 'all' || filterFreelancer !== 'all' || search
 
   // Summary by gold type within each size group
@@ -466,6 +477,11 @@ export default function Inventory() {
           <option value="all">All freelancers</option>
           {freelancers.map(f => <option key={f.id} value={f.id}>{f.name}</option>)}
         </select>
+        <select className="input w-auto" value={sortBy} onChange={e => setSortBy(e.target.value)}>
+          <option value="default">Sort: Size</option>
+          <option value="id_asc">Sort: ID (A → Z)</option>
+          <option value="id_desc">Sort: ID (Z → A)</option>
+        </select>
         {hasFilters && (
           <button className="btn btn-sm btn-secondary text-red-500" onClick={() => { setSearch(''); setFilterStatus('all'); setFilterSize('all'); setFilterCategory('all'); setFilterFreelancer('all') }}>
             <X size={14} /> Clear
@@ -555,7 +571,10 @@ export default function Inventory() {
               </th>
               <th className="text-left px-4 py-4 text-xs font-semibold uppercase tracking-wider text-gray-400">Item</th>
               <th className="text-left px-4 py-4 text-xs font-semibold uppercase tracking-wider text-gray-400">Category</th>
-              <th className="text-left px-4 py-4 text-xs font-semibold uppercase tracking-wider text-gray-400">ID</th>
+              <th className="text-left px-4 py-4 text-xs font-semibold uppercase tracking-wider text-gray-400 cursor-pointer select-none hover:text-gray-600"
+                onClick={toggleIdSort} title="Sort by ID">
+                ID {sortBy === 'id_asc' ? '↑' : sortBy === 'id_desc' ? '↓' : ''}
+              </th>
               <th className="text-right px-4 py-4 text-xs font-semibold uppercase tracking-wider text-gray-400">Cost</th>
               <th className="text-right px-4 py-4 text-xs font-semibold uppercase tracking-wider text-gray-400">Sell</th>
               <th className="text-center px-4 py-4 text-xs font-semibold uppercase tracking-wider text-gray-400">Status</th>
