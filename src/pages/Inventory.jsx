@@ -4,7 +4,7 @@ import Modal from '../components/Modal'
 import Loader from '../components/Loader'
 import { useToast } from '../components/Toast'
 import { sparkle } from '../lib/celebrate'
-import { Plus, Pencil, Trash2, Upload, X, ChevronLeft, ChevronRight, Search, ShoppingCart, StickyNote } from 'lucide-react'
+import { Plus, Pencil, Trash2, Upload, X, ChevronLeft, ChevronRight, Search, ShoppingCart, StickyNote, RotateCcw } from 'lucide-react'
 import { getCaratSizes, getGoldTypes, getCategories } from './Settings'
 import { logAction } from '../lib/audit'
 import { saleCelebration } from '../lib/celebrate'
@@ -53,6 +53,7 @@ export default function Inventory() {
   const [assignFreelancerId, setAssignFreelancerId] = useState('')
   const [bulkSubmitting, setBulkSubmitting] = useState(false)
   const [sellSubmitting, setSellSubmitting] = useState(false)
+  const [unsellingId, setUnsellingId] = useState(null)
 
   useEffect(() => { load() }, [])
 
@@ -232,6 +233,36 @@ export default function Inventory() {
       load()
     } finally {
       setSellSubmitting(false)
+    }
+  }
+
+  async function markUnsold(sku) {
+    if (unsellingId) return
+    if (!confirm(`Mark ${sku.item_id || 'this item'} as unsold? The sale record will be removed and the item returned to inventory as available.`)) return
+    setUnsellingId(sku.id)
+    try {
+      // Flip the status first, and only if it is still sold, so a double click or another tab can't undo twice
+      const { data: reverted } = await supabase.from('skus').update({ status: 'available' })
+        .eq('id', sku.id).eq('status', 'sold').select('id')
+      if (!reverted?.length) {
+        toast('This item is no longer marked as sold', 'error')
+        load()
+        return
+      }
+
+      const { data: sales } = await supabase.from('sales').select('id, sale_price, profiles(name)').eq('sku_id', sku.id)
+      await supabase.from('sales').delete().eq('sku_id', sku.id)
+      // A sold item should have no consignment, but clear any leftover so it shows as plain available stock
+      await supabase.from('consignments').delete().eq('sku_id', sku.id)
+
+      const sale = sales?.[0]
+      const saleInfo = sale ? ` (was sold for $${sale.sale_price}${sale.profiles?.name ? ` by ${sale.profiles.name}` : ''})` : ''
+      await logAction({ sku_id: sku.id, item_id: sku.item_id, action: 'unsold', details: `Marked as unsold, returned to inventory${saleInfo}` })
+
+      toast('Item returned to inventory')
+      load()
+    } finally {
+      setUnsellingId(null)
     }
   }
 
@@ -548,6 +579,9 @@ export default function Inventory() {
               {sku.status === 'available' && (
                 <button className="btn btn-success btn-sm" onClick={() => openSell(sku)}><ShoppingCart size={14} /> Sell</button>
               )}
+              {sku.status === 'sold' && (
+                <button className="btn btn-secondary btn-sm" onClick={() => markUnsold(sku)} disabled={unsellingId === sku.id}><RotateCcw size={14} /> Unsold</button>
+              )}
               <button className="btn btn-secondary btn-sm flex-1" onClick={() => openEdit(sku)}><Pencil size={14} /> Edit</button>
               <button className="btn btn-sm text-red-400 hover:text-red-600 hover:bg-red-50 bg-transparent border-0 px-3" onClick={() => remove(sku.id)}><Trash2 size={14} /></button>
             </div>
@@ -623,6 +657,9 @@ export default function Inventory() {
                       <div className="flex gap-1 justify-end">
                         {sku.status === 'available' && (
                           <button className="p-2 rounded-lg text-gray-400 hover:text-emerald-600 hover:bg-emerald-50 transition-colors" onClick={() => openSell(sku)} title="Sell"><ShoppingCart size={16} /></button>
+                        )}
+                        {sku.status === 'sold' && (
+                          <button className="p-2 rounded-lg text-gray-400 hover:text-amber-600 hover:bg-amber-50 transition-colors disabled:opacity-50" onClick={() => markUnsold(sku)} disabled={unsellingId === sku.id} title="Mark as unsold (return to inventory)"><RotateCcw size={16} /></button>
                         )}
                         <button className="p-2 rounded-lg text-gray-400 hover:text-[#5a6340] hover:bg-[#c3cca6]/20 transition-colors" onClick={() => openEdit(sku)} title="Edit"><Pencil size={16} /></button>
                         <button className="p-2 rounded-lg text-gray-400 hover:text-red-600 hover:bg-red-50 transition-colors" onClick={() => remove(sku.id)} title="Delete"><Trash2 size={16} /></button>
